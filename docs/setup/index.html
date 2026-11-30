@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Create your password · BCC SakayTa</title>
+<!--
+  The page behind a BCC SakayTa invitation email. Published from
+  bcc_sakayta/web/setup/ to the public releases repository's GitHub Pages
+  (docs/setup/). It holds no secrets: it sends the link's token and the new
+  password to the student-invite Edge Function, which checks the token.
+-->
+<style>
+  :root { --teal:#087f8c; --ink:#1d2b2c; --muted:#5b6b6c; --line:#d3e3e4; --bg:#f2f7f7; --error:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+  main { max-width:460px; margin:32px auto; padding:0 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:18px; overflow:hidden;
+          box-shadow:0 6px 24px rgba(8,127,140,.08); }
+  header { background:var(--teal); color:#fff; padding:16px 22px; font-weight:700; font-size:18px; }
+  section { padding:22px; }
+  h1 { font-size:22px; margin:0 0 8px; }
+  p { margin:0 0 14px; }
+  .muted { color:var(--muted); font-size:14px; }
+  label { display:block; font-weight:600; margin:14px 0 6px; }
+  input { width:100%; font:inherit; padding:12px 14px; border:1px solid #9fb6b8; border-radius:12px; }
+  input:focus { outline:3px solid rgba(8,127,140,.25); border-color:var(--teal); }
+  input[readonly] { background:#f4f8f8; color:var(--muted); }
+  .row { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:14px; }
+  .row input { width:auto; }
+  button, .button { display:inline-block; width:100%; margin-top:18px; padding:13px 18px; border:0;
+           border-radius:12px; background:var(--teal); color:#fff; font:inherit; font-weight:700;
+           text-align:center; text-decoration:none; cursor:pointer; }
+  button[disabled] { opacity:.6; cursor:progress; }
+  .error { color:var(--error); font-size:14px; margin-top:8px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <header>BCC SakayTa</header>
+    <section>
+      <div id="loading"><p>Checking your invitation…</p></div>
+
+      <div id="form" hidden>
+        <h1 id="hello">Create your password</h1>
+        <p class="muted">You'll use it to sign in to the BCC SakayTa app, the Baao Community College ride app.</p>
+        <form id="set" novalidate>
+          <label for="email">Email</label>
+          <input id="email" type="email" readonly>
+          <label for="password">New password</label>
+          <input id="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required
+                 aria-describedby="hint passwordError">
+          <p id="hint" class="muted" style="margin:6px 0 0">At least 15 characters. A few unrelated words work well.</p>
+          <label for="confirm">Type it again</label>
+          <input id="confirm" type="password" autocomplete="new-password" required aria-describedby="passwordError">
+          <div class="row"><input id="show" type="checkbox"><label for="show" style="margin:0;font-weight:400">Show password</label></div>
+          <p id="passwordError" class="error" role="alert"></p>
+          <button id="submit" type="submit">Create password</button>
+        </form>
+      </div>
+
+      <div id="done" hidden>
+        <h1>You're all set</h1>
+        <p>Sign in to the BCC SakayTa app with <strong id="doneEmail"></strong> and your new password.
+           You can also choose <strong>Continue with Google</strong> and use this same email.</p>
+        <p class="muted">The first time, the app asks for your pickup address and accepts the privacy notice.</p>
+        <a class="button" href="https://github.com/iannaz1228/bcc-sakayta-releases/releases/latest">Get the app</a>
+      </div>
+
+      <div id="problem" hidden>
+        <h1 id="problemTitle">This link doesn't work</h1>
+        <p id="problemText">Ask the BCC transport office to send you a new invitation.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const FUNCTION_URL = "https://nfwudddhyhcqxpezcgel.supabase.co/functions/v1/student-invite";
+  const token = new URLSearchParams(location.search).get("t") || "";
+  // Keep the token out of the address bar, history and any shared screenshot.
+  if (token) history.replaceState(null, "", location.pathname);
+  const $ = (id) => document.getElementById(id);
+  const show = (id) => {
+    for (const s of ["loading", "form", "done", "problem"]) $(s).hidden = s !== id;
+  };
+  const problem = (title, text) => {
+    $("problemTitle").textContent = title;
+    $("problemText").textContent = text;
+    show("problem");
+  };
+  const call = async (body) => {
+    const res = await fetch(FUNCTION_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token, ...body }),
+    });
+    return res.json();
+  };
+  const explain = (state, email) => {
+    if (state === "registered") {
+      problem("Your account is already set up", "Sign in to the BCC SakayTa app" + (email ? " with " + email : "") + ".");
+    } else if (state === "expired") {
+      problem("This link has expired", "Ask the BCC transport office to send you a new invitation.");
+    } else {
+      problem("This link doesn't work", "Open the newest invitation email, or ask the BCC transport office for a new one.");
+    }
+  };
+
+  if (!/^[0-9a-f]{48}$/.test(token)) {
+    problem("Open the link from your email", "Use the “Create your password” button in your BCC SakayTa invitation email.");
+    return;
+  }
+
+  call({ action: "check" }).then((r) => {
+    if (r.state !== "ok") return explain(r.state, r.email);
+    $("hello").textContent = "Hi " + (r.first_name || "there") + "! Create your password";
+    $("email").value = r.email || "";
+    show("form");
+    $("password").focus();
+  }).catch(() => problem("We couldn't check your invitation", "Check your internet connection, then open the link again."));
+
+  $("show").addEventListener("change", (e) => {
+    const type = e.target.checked ? "text" : "password";
+    $("password").type = type;
+    $("confirm").type = type;
+  });
+
+  $("set").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = $("password").value, confirm = $("confirm").value;
+    const error = $("passwordError");
+    error.textContent = "";
+    if (password.length < 15) { error.textContent = "Use at least 15 characters. A few unrelated words work well."; return; }
+    if (password !== confirm) { error.textContent = "The two passwords don't match."; return; }
+    $("submit").disabled = true;
+    $("submit").textContent = "Creating…";
+    try {
+      const r = await call({ action: "accept", password });
+      if (r.ok) {
+        $("doneEmail").textContent = r.email;
+        show("done");
+      } else if (r.state) {
+        explain(r.state, r.email);
+      } else {
+        error.textContent = r.error || "Something went wrong. Try again.";
+      }
+    } catch {
+      error.textContent = "Check your internet connection, then try again.";
+    } finally {
+      $("submit").disabled = false;
+      $("submit").textContent = "Create password";
+    }
+  });
+})();
+</script>
+</body>
+</html>
